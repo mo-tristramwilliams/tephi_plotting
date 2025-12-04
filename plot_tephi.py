@@ -8,92 +8,27 @@ import metpy.calc as mpcalc
 import os
 import calculate
 from importlib import reload
+import argparse
+# from VerPy.station import get_station
 
 
 def load_70_levels(cell):
     return cell > 0
 
-# p_lev_constraints = iris.AttributeConstraint(STASH='m01s00i408') 
-# q_lev_constraint = iris.Constraint(model_level_number=load_70_levels)
-
-# temp_constraints = iris.Constraint(name='air_temperature') & q_lev_constraint
-# press_constraints = iris.Constraint(name='air_pressure') & p_lev_constraints 
-
-# def set_flags(fname, cubes):
-#     root, ext = os.path.splitext(fname)
-
-
-
-
-
-# def read_cubes(fname:str):
-#     pressure_levels = True
-#     cubes = iris.load(fname)
-#     if pressure_levels:
-#         temp_cube = iris.load_cube(fname, 'temperature_on_pressure_levels') #in K
-#         pressure = temp_cube.coord('pressure')
-#     else:
-#         temp_cube = iris.load_cube(fname, temp_constraints) #in K
-#         pressure = iris.load_cube(fname, press_constraints)
-#     temp_cube.convert_units('celsius')
-#     for c in cubes:
-#         if c.long_name == "specific_humidity":
-#             q_str = "specific_humidity"
-#         else:
-#             q_str = "relative_humidity"
-#     q_cube = iris.load_cube(fname, q_str & q_lev_constraint) #be wary of specific vs relative (kg/kg)
-#     pressure.convert_units('hectopascal')
-#     return temp_cube, q_cube, pressure
-
-# def targets(cube, lat_targ, long_targ):
-#     lat_idx = np.argmin(np.abs(cube.coord('latitude').points - lat_targ)) #calculate desired latitude index
-#     long_idx = np.argmin(np.abs(cube.coord('longitude').points - long_targ))
-#     # t_idx = np.argmin(np.abs(cube.coord('time').points - time_targ)) #calculate desired longitude index
-#     return lat_idx, long_idx
-
-# def slice_vars(temp_cube, humidity_cube, pressure, lat_idx, long_idx):
-#     T = temp_cube.data[:,lat_idx, long_idx] 
-#     q = humidity_cube.data[:, lat_idx, long_idx] #extract specific humidity at all pressure levels
-#     return T, q
-
-# def manipulate_vals(T,pressure,q):
-#     T_arr = np.asarray(T) * units.celsius #convert to Celsius and a numpy array
-#     P = np.asarray(pressure.points) * units.hectopascal
-#     q_arr = np.asarray(q) * units('kg/kg')
-#     return T_arr, P, q_arr 
-
-# def plot(T_arr, P, dewpoint):
-
-#     # Configure tephi
-#     tephi.MIN_THETA = -50
-#     tephi.MAX_PRESSURE = 1150
-#     tephi.ISOBAR_SPEC = [(50, None)]
-#     tephi.MIN_WET_ADIABAT = -16
-#     tephi.MAX_WET_ADIABAT = 64
-#     tephi.WET_ADIABAT_FIXED = list(range(-16, 64, 4))
-#     tephi.WET_ADIABAT_LINE.update({'color': 'red', 'linewidth': 1, 'linestyle': '-'})
-#     tephi.WET_ADIABAT_TEXT.update({'color': 'red'})
-#     tephi.MIXING_RATIO_LINE.update({'color': 'magenta', 'linewidth': 1, 'linestyle': '--'})
-#     tephi.MIXING_RATIO_TEXT.update({'color': 'magenta'})
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-f", "--filename",
+                        required=True,
+                        help="File containing cubes of profiles you would like to plot.")
+    parser.add_argument("-l1", "--latitude",
+                        required=True,
+                        help="Desired latitude.")
+    parser.add_argument("-l2", "--longitude",
+                        required=True,
+                        help="Desired longitude.")
     
-#     # Create tephigram
-#     anchor_defn = [(1050, -10), (310, -10)]
-#     tpg = tephi.Tephigram(isotherm_locator=10, dry_adiabat_locator=10, anchor=anchor_defn)
-        
-#     data = zip(np.asarray(P), np.asarray(T_arr))
-#     data2 = zip(np.asarray(P), np.asarray(dewpoint))
-#     tpg.plot(data, label = 'Temperature', c='blue')
-#     tpg.plot(data2, label = 'Dewpoint', c='green')
-
-# def main(fname, lat_targ, long_targ):
-#     temp_cube, humidity_cube, pressure = read_cubes(fname)
-#     lat_idx, long_idx = lat_long(temp_cube,lat_targ,long_targ)
-#     T, q = slice_vars(temp_cube, humidity_cube, pressure, lat_idx, long_idx)
-#     T_carr, P, q_arr = manipulate_vals(T, pressure, q)
-#     dewpoint = mpcalc.dewpoint_from_specific_humidity(P, q_arr) #calculate specific humidity in C
-#     plot(T_carr, P, dewpoint)
-#     plt.title(f'Latitude {lat_targ}\u00B0C, longitude {long_targ}\u00B0C')
-#     plt.show()
+    args = parser.parse_args()
+    return args
 
 
 
@@ -108,15 +43,9 @@ class Tephi:
         self.p_lev_constraints = iris.AttributeConstraint(STASH='m01s00i408') 
         self.q_lev_constraints = iris.Constraint(model_level_number=lambda cell: cell >0)
         self.q_str = 'specific_humidity'
-        self.t_idx = 0
-        print('waaaa')
+        self.t_idx = 1
+
         reload(calculate)
-
-    def calc_latlong(self):
-        
-        self.lat_idx = np.argmin(np.abs(self.cubes[0].coord('latitude').points - self.lat_targ)) #calculate desired latitude index
-        self.long_idx = np.argmin(np.abs(self.cubes[0].coord('longitude').points - self.long_targ))
-
 
     def set_flags(self):
         assert self.ext == '.nc' or '.cutout' or '.pp', "File must have an appropriate extension"
@@ -130,6 +59,24 @@ class Tephi:
             self.UM_flag = False
             self.temp_str = "temperature_on_pressure_levels"
             self.temp_con = iris.Constraint(name=self.temp_str)
+
+
+    def calc_latlong(self):
+        if self.UM_flag:  #can find a neater way to do this (read it from cube directly?)
+            latlong_prefix = 'grid_'
+        else:
+            latlong_prefix = ''
+        self.lat_idx = np.argmin(np.abs(self.cubes[0].coord(latlong_prefix+'latitude').points - self.lat_targ)) #calculate desired latitude index
+        self.long_idx = np.argmin(np.abs(self.cubes[0].coord(latlong_prefix+'longitude').points - self.long_targ))
+        self.lat = self.cubes[0].coord(latlong_prefix+'latitude').points[self.lat_idx]
+        self.long = self.cubes[0].coord(latlong_prefix+'longitude').points[self.long_idx]
+
+    def extract_time(self, cube):
+        time_coord = cube.coord('time')
+        self.time_points = time_coord.units.num2date(time_coord.points)
+        self.date_strings = [dt.strftime('%d/%m/%Y %H:%M:%S') for dt in self.time_points]
+
+
 
     def set_cubes(self):
         self.temp_cube = iris.load_cube(self.fname, self.temp_con)
@@ -176,14 +123,22 @@ class Tephi:
         data2 = zip(np.asarray(self.p_arr), np.asarray(self.dpt))
         self.tpg.plot(data, label = 'Temperature', c='blue')
         self.tpg.plot(data2, label = 'Dewpoint', c='green')
-
+        self.extract_time(self.temp_cube)
+        plt.title(f'{self.date_strings[self.t_idx]}\n'
+                  'Latitude: {:.2f} Longitude: {:.2f}'.format(self.lat,self.long))
+        plt.show()
 
 if __name__ == "__main__":
-    fname = './data/FastNet_O96_1_1_era5_era5_cds_20241012_00_120.nc'
-    lat_targ = 87.5; long_targ = 2.5
-    tephi = Tephi(fname,lat_targ,long_targ)
-    tephi.calc_latlong()
-    tephi.set_flags()
+    # fname = './data/FastNet_O96_1_1_era5_era5_cds_20241012_00_120.nc'
+    args = parse_args()
+    print(args)
+    # lat_targ = 87.5; long_targ = 2.5
+    tephigram = Tephi(args.filename,float(args.latitude),float(args.longitude))
+    tephigram.set_flags()    
+    tephigram.calc_latlong()
+    tephigram.set_cubes()
+    tephigram.calculate_dpt()
+    tephigram.plot()
 
 
         
